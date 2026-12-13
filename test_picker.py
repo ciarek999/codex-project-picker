@@ -47,6 +47,28 @@ class PickerTest(unittest.TestCase):
         self.assertEqual({key: [c.id for c in value] for key, value in chats.items()},
                          {"alpha": [ALPHA], "zeta": [ZETA]})
 
+    def test_sqlite_projects_merge_with_legacy_catalog(self):
+        sqlite_chat = str(UUID(int=4))
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as db, db:
+            db.execute("CREATE TABLE projects (id, name)")
+            db.execute("CREATE TABLE project_roots (project_id, path, position)")
+            db.executemany("INSERT INTO projects VALUES (?, ?)", [
+                ("db-alpha", "Alpha"), ("db-new", "New project"),
+            ])
+            db.executemany("INSERT INTO project_roots VALUES (?, ?, ?)", [
+                ("db-alpha", r"\\?\C:\Demo\Alpha", 0),
+                ("db-new", r"D:\Demo\New", 0),
+            ])
+            db.execute("ALTER TABLE threads ADD COLUMN project_id TEXT")
+            db.execute("UPDATE threads SET project_id = ? WHERE id = ?", ("db-alpha", ALPHA))
+            db.execute("INSERT INTO threads VALUES (?, ?, ?, ?, ?, NULL)",
+                       (sqlite_chat, r"D:\Demo\New\work", "Existing chat", 40, 0))
+
+        projects, chats = picker["load_index"](self.home)
+        self.assertEqual([p.id for p in projects], ["alpha", "empty", "db-new", "zeta"])
+        self.assertEqual([c.id for c in chats["alpha"]], [ALPHA])
+        self.assertEqual([c.id for c in chats["db-new"]], [sqlite_chat])
+
     def test_search_sort_and_open(self):
         root = tk.Tk()
         self.addCleanup(root.destroy)

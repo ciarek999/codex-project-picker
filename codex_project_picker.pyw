@@ -83,6 +83,32 @@ def latest_db(home):
     return max(paths, key=lambda p: int(p.stem.removeprefix("state_")))
 
 
+def add_sqlite_projects(db, projects, ids):
+    tables = {r[0] for r in db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('projects', 'project_roots')"
+    )}
+    if tables != {"projects", "project_roots"}:
+        return
+
+    by_roots = defaultdict(set)
+    for project in projects.values():
+        if project.roots:
+            by_roots[frozenset(map(windows_path, project.roots))].add(project.id)
+    db_roots = defaultdict(list)
+    for key, path in db.execute("SELECT project_id, path FROM project_roots ORDER BY position"):
+        db_roots[key].append(path)
+    for key, name in db.execute("SELECT id, name FROM projects"):
+        paths = tuple(db_roots[key])
+        matches = by_roots.get(frozenset(map(windows_path, paths)), set())
+        existing = ids.get(key)
+        if existing is None and len(matches) == 1:
+            existing = next(iter(matches))
+        if existing is None:
+            projects[key] = Project(key, name, paths)
+        ids[key] = existing if existing is not None else key
+
+
 def load_index(home):
     catalog = load_catalog(home)
     if not isinstance(catalog.get("local-projects"), dict):
@@ -103,9 +129,6 @@ def load_index(home):
     ids.update({value: key for key, value in aliases.items()
                 if key in projects and isinstance(value, str)})
     roots = defaultdict(set)
-    for project in projects.values():
-        for path in project.roots:
-            roots[windows_path(path)].add(project.id)
     assignments = catalog.get("thread-project-assignments", {})
     projectless = set(catalog.get("projectless-thread-ids", []))
     chats = defaultdict(list)
@@ -138,6 +161,10 @@ def load_index(home):
     with closing(sqlite3.connect(uri, uri=True, timeout=1.5)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
+        add_sqlite_projects(db, projects, ids)
+        for project in projects.values():
+            for path in project.roots:
+                roots[windows_path(path)].add(project.id)
         columns = {r["name"] for r in db.execute("PRAGMA table_info(threads)")}
         if not {"id", "cwd", "title", "updated_at", "archived"} <= columns:
             raise ValueError("The chat database schema is not recognized.")
