@@ -1,7 +1,10 @@
 # Codex Project Picker for Windows
 
-An unofficial, local-only project switcher for Codex Desktop. Search by project
-name and double-click an existing chat to open it without creating a new one.
+An unofficial, local-only project switcher for Codex Desktop. Search by
+**Project**, **Project or chat**, or **Chat**. Chat-only search lists every
+project with a matching chat title and shows its matching chats.
+Double-click a chat to open it without creating a new one, or use
+**Open folder** to open the selected project in Windows File Explorer.
 Projects are sorted by the latest update to their chats by default. Switch to
 **Name** for alphabetical order, or click **Refresh** to reload the index.
 
@@ -37,7 +40,10 @@ profile and mock the Windows link handler; they do not touch your profile.
 
 ## Po polsku
 
-Uruchom **selektor_codex.pyw** dwuklikiem. Wyszukaj projekt po nazwie i kliknij
-dwukrotnie czat, aby otworzyć go w Codexie. Domyślne sortowanie to **Ostatnia
+Uruchom **selektor_codex.pyw** dwuklikiem. Wybierz **Projekt**, **Projekt lub
+czat** albo **Czat**. Tryb **Czat** pokazuje wszystkie projekty z pasującym
+tytułem czatu, a po prawej wyświetla tylko pasujące czaty. Kliknij dwukrotnie
+czat, aby otworzyć go w Codexie, albo użyj **Otwórz folder**, aby otworzyć folder
+projektu w Eksploratorze Windows. Domyślne sortowanie to **Ostatnia
 aktywność**; można przełączyć je na **Nazwa**. Selektor czyta lokalne metadane
 Codexa bez ich modyfikowania i nie wysyła ich do internetu.

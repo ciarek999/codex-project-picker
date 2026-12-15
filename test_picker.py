@@ -89,6 +89,36 @@ class PickerTest(unittest.TestCase):
             app.open_chat(ZETA)
             launch.assert_called_once_with(f"codex://threads/{ZETA}")
 
+    def test_search_modes_and_folder_in_both_languages(self):
+        empty_path = r"C:\Demo\Empty"
+        for language, folder_label in (("en", "Open folder"), ("pl", "Otw\u00f3rz folder")):
+            with self.subTest(language=language):
+                root = tk.Tk()
+                root.withdraw()
+                try:
+                    app = picker["Selector"](root, self.home, language=language)
+                    root.update()
+                    app.query.set("chat")
+                    self.assertFalse(app.project_view.get_children())
+                    app.search_mode.set("either")
+                    self.assertEqual(app.project_view.get_children(), ("zeta", "alpha"))
+                    app.search_mode.set("chat")
+                    app.query.set("alpha")
+                    self.assertEqual(app.project_view.get_children(), ("alpha",))
+                    self.assertEqual(app.chat_view.get_children(), (ALPHA,))
+                    app.query.set("empty")
+                    self.assertFalse(app.project_view.get_children())
+                    app.search_mode.set("either")
+                    self.assertEqual(app.project_view.get_children(), ("empty",))
+                    self.assertFalse(app.chat_view.get_children())
+                    self.assertEqual(app.folder_button.cget("text"), folder_label)
+                    with patch.object(os.path, "isdir", return_value=True), \
+                            patch.object(os, "startfile") as launch:
+                        app.folder_button.invoke()
+                        launch.assert_called_once_with(empty_path)
+                finally:
+                    root.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

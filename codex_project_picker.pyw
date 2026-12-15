@@ -16,7 +16,13 @@ from uuid import UUID
 
 POLISH = {
     "Codex Project Picker": "Selektor projekt\u00f3w Codex",
-    "Search projects:": "Szukaj projektu:",
+    "Search:": "Szukaj:",
+    "Search in:": "Szukaj w:",
+    "Project": "Projekt",
+    "Project or chat": "Projekt lub czat",
+    "Chat": "Czat",
+    "Open folder": "Otw\u00f3rz folder",
+    "Could not open project folder": "Nie mo\u017cna otworzy\u0107 folderu projektu",
     "Refresh": "Od\u015bwie\u017c",
     "Sort by:": "Sortuj wg:",
     "Recent activity": "Ostatnia aktywno\u015b\u0107",
@@ -198,6 +204,7 @@ class Selector:
         self.window, self.home = window, home
         self.projects, self.chats = [], {}
         self.query = tk.StringVar()
+        self.search_mode = tk.StringVar(value="project")
         self.sort_mode = tk.StringVar(value="activity")
         self.status = tk.StringVar()
         self.detail = tk.StringVar()
@@ -210,13 +217,20 @@ class Selector:
         toolbar = ttk.Frame(window, padding=(12, 12, 12, 8))
         toolbar.grid(row=0, column=0, sticky="ew")
         toolbar.columnconfigure(1, weight=1)
-        ttk.Label(toolbar, text=self.tr("Search projects:")).grid(row=0, column=0, padx=(0, 8))
+        ttk.Label(toolbar, text=self.tr("Search:")).grid(row=0, column=0, padx=(0, 8))
         self.entry = ttk.Entry(toolbar, textvariable=self.query)
         self.entry.grid(row=0, column=1, sticky="ew")
         ttk.Button(toolbar, text=self.tr("Refresh"), command=self.refresh).grid(
             row=0, column=2, padx=(8, 0))
         sort_controls = ttk.Frame(toolbar)
-        sort_controls.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        sort_controls.grid(row=2, column=0, columnspan=3, sticky="w", pady=(5, 0))
+        search_controls = ttk.Frame(toolbar)
+        search_controls.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(search_controls, text=self.tr("Search in:")).pack(side="left", padx=(0, 8))
+        for label, mode in (("Project", "project"), ("Project or chat", "either"),
+                            ("Chat", "chat")):
+            ttk.Radiobutton(search_controls, text=self.tr(label), value=mode,
+                            variable=self.search_mode).pack(side="left", padx=(0, 8))
         ttk.Label(sort_controls, text=self.tr("Sort by:")).pack(side="left", padx=(0, 8))
         for label, mode in ((self.tr("Recent activity"), "activity"), (self.tr("Name"), "name")):
             ttk.Radiobutton(sort_controls, text=label, value=mode,
@@ -244,9 +258,13 @@ class Selector:
         self.open_button = ttk.Button(footer, text=self.tr("Open chat"),
                                       command=self.open_chat, state="disabled")
         self.open_button.grid(row=0, column=1, sticky="e")
+        self.folder_button = ttk.Button(footer, text=self.tr("Open folder"),
+                                        command=self.open_folder, state="disabled")
+        self.folder_button.grid(row=0, column=2, sticky="e", padx=(8, 0))
         self.entry.focus_set()
 
         self.query.trace_add("write", self.render_projects)
+        self.search_mode.trace_add("write", self.render_projects)
         self.sort_mode.trace_add("write", self.render_projects)
         self.project_view.bind("<<TreeviewSelect>>", self.render_chats)
         self.project_view.bind("<Return>", self.focus_first_chat)
@@ -294,8 +312,24 @@ class Selector:
     def render_projects(self, *_):
         old = self.project_view.selection()
         query = search_key(self.query.get()).split()
-        visible = [p for p in self.projects
-                   if all(term in search_key(p.title) for term in query)]
+        mode = self.search_mode.get()
+        visible = []
+        self.visible_chats = {}
+
+        def matches(title):
+            title = search_key(title)
+            return all(term in title for term in query)
+
+        for project in self.projects:
+            chats = self.chats.get(project.id, [])
+            if not query or (mode != "chat" and matches(project.title)):
+                self.visible_chats[project.id] = chats
+            elif mode != "project":
+                hits = [chat for chat in chats if matches(chat.title or self.tr("Untitled chat"))]
+                if hits:
+                    self.visible_chats[project.id] = hits
+            if project.id in self.visible_chats:
+                visible.append(project)
         if self.sort_mode.get() == "activity":
             # The index already orders chats newest first and projects by name.
             def activity(project):
@@ -307,7 +341,7 @@ class Selector:
         self.visible = {p.id: p for p in visible}
         for project in visible:
             self.project_view.insert("", "end", iid=project.id,
-                                     values=(project.title, len(self.chats.get(project.id, []))))
+                                     values=(project.title, len(self.visible_chats[project.id])))
         if visible:
             selected = old[0] if old and old[0] in self.visible else visible[0].id
             self.project_view.selection_set(selected)
@@ -319,19 +353,41 @@ class Selector:
 
     def render_chats(self, _=None):
         old = self.chat_view.selection()
-        selected = self.project_view.selection()
-        project = self.visible.get(selected[0]) if selected else None
+        project = self.selected_project()
         self.chat_view.delete(*self.chat_view.get_children())
+        self.folder_button.configure(state="normal" if project and project.roots else "disabled")
         if project is None:
             self.detail.set("")
         else:
             self.detail.set("  |  ".join(project.roots))
-            for chat in self.chats.get(project.id, []):
+            for chat in self.visible_chats.get(project.id, []):
                 date = datetime.fromtimestamp(chat.updated).strftime("%Y-%m-%d %H:%M")
                 self.chat_view.insert("", "end", iid=chat.id, values=(chat.title or self.tr("Untitled chat"), date))
         if old and self.chat_view.exists(old[0]):
             self.chat_view.selection_set(old[0])
         self.update_open_button()
+
+    def selected_project(self):
+        selected = self.project_view.selection()
+        return self.visible.get(selected[0]) if selected else None
+
+    def open_folder(self):
+        project = self.selected_project()
+        if not project or not project.roots:
+            return
+        try:
+            for path in project.roots:
+                if os.path.isdir(path):
+                    os.startfile(path)
+                    return
+                normalized = windows_path(path)
+                if normalized != path and os.path.isdir(normalized):
+                    os.startfile(normalized)
+                    return
+            raise FileNotFoundError("\n".join(project.roots))
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(self.tr("Could not open project folder"), str(exc),
+                                 parent=self.window)
 
     def update_open_button(self, _=None):
         self.open_button.configure(state="normal" if self.chat_view.selection() else "disabled")
